@@ -114,6 +114,39 @@ class SignalProcessor {
     }
 
     /**
+     * Extract poles and zeros from DTFT magnitude response
+     * Poles are peaks, zeros are valleys
+     * @param {Array} magnitude - DTFT magnitude response
+     * @returns {Object} - { poles: [], zeros: [] }
+     */
+    static extractPolesZeros(magnitude) {
+        const poles = [];
+        const zeros = [];
+        const maxMag = Math.max(...magnitude);
+        const minMag = Math.min(...magnitude);
+        const range = maxMag - minMag || 1;
+        const threshold = minMag + range * 0.3; // Threshold for peak detection
+
+        // Find peaks (poles) and valleys (zeros)
+        for (let i = 1; i < magnitude.length - 1; i++) {
+            const prev = magnitude[i - 1];
+            const curr = magnitude[i];
+            const next = magnitude[i + 1];
+
+            // Peak detection (pole)
+            if (curr > prev && curr > next && curr > threshold) {
+                poles.push({ freqIndex: i, magnitude: curr });
+            }
+            // Valley detection (zero)
+            else if (curr < prev && curr < next && curr < threshold) {
+                zeros.push({ freqIndex: i, magnitude: curr });
+            }
+        }
+
+        return { poles, zeros };
+    }
+
+    /**
      * Generate FIR filter coefficients based on selected poles/zeros
      * @param {Array} selectedFrequencies - Selected frequency indices
      * @param {number} filterLength - Length of FIR filter

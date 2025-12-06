@@ -14,7 +14,12 @@
 
         <div class="main-content">
             <!-- Control Panel -->
-            <div class="control-panel">
+            <div class="control-panel collapsed" id="controlPanel">
+                <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px; border-bottom: 1px solid #333; margin-bottom: 10px;">
+                    <h2 style="margin: 0; font-size: 14px;">Controls</h2>
+                    <button id="togglePanel" class="btn btn-small" style="padding: 4px 8px;">▶</button>
+                </div>
+                <div class="control-content" id="controlContent">
                 <div class="control-section">
                     <h3>Image Source</h3>
                     <input type="text" id="imageUrl" placeholder="Enter image URL" class="url-input">
@@ -60,10 +65,6 @@
 
                 <div class="control-section">
                     <h3>Convolution Control</h3>
-                    <label>Convolution Window Position:</label>
-                    <input type="range" id="convolutionPos" min="0" max="100" step="1" value="50" class="slider">
-                    <span id="convolutionValue">50%</span>
-                    
                     <label>Window Width (% of signal):</label>
                     <input type="range" id="windowWidth" min="5" max="100" step="5" value="50" class="slider">
                     <span id="windowWidthValue">50%</span>
@@ -80,6 +81,7 @@
                     <label>
                         <input type="checkbox" id="showMagnitude" checked> Show Magnitude
                     </label>
+                </div>
                 </div>
             </div>
 
@@ -106,13 +108,40 @@
                 </div>
 
                 <div class="canvas-container">
-                    <h3>FIR Convolved Signal</h3>
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+                        <h3 style="margin: 0; flex: 1;">FIR Convolved Signal</h3>
+                        <div style="display: flex; gap: 5px; align-items: center;">
+                            <button id="convolutionBack" class="btn btn-small">← Back</button>
+                            <button id="convolutionForward" class="btn btn-small">Forward →</button>
+                        </div>
+                    </div>
                     <canvas id="convolutionCanvas"></canvas>
                 </div>
 
                 <div class="canvas-container">
-                    <h3>FIR Coefficients</h3>
+                    <h3>Magnified Filter Window (3x)</h3>
+                    <canvas id="magnifiedConvolutionCanvas"></canvas>
+                </div>
+
+                <div class="canvas-container">
+                    <h3>FIR Frequency Response</h3>
+                    <canvas id="firFrequencyCanvas"></canvas>
+                </div>
+                <div class="canvas-container">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
+                        <h3 style="margin: 0; flex: 1;">FIR Coefficients</h3>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <button id="firLengthDown" class="btn btn-small">−</button>
+                            <span id="firLengthValue" style="min-width: 30px; text-align: center; color: #CCCCCC;">31</span>
+                            <button id="firLengthUp" class="btn btn-small">+</button>
+                        </div>
+                    </div>
                     <canvas id="coefficientsCanvas"></canvas>
+                </div>
+
+                <div class="canvas-container">
+                    <h3>Poles & Zeros (Frequency Line)</h3>
+                    <canvas id="polesZerosCanvas"></canvas>
                 </div>
             </div>
         </div>

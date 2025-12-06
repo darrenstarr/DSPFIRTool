@@ -22,7 +22,10 @@ class DSPLearningTool {
         this.zplaneVisualizer = new ZPlaneVisualizer('zplaneCanvas');
         this.frequencyVisualizer = new FrequencyResponseVisualizer('frequencyCanvas');
         this.convolutionVisualizer = new SignalVisualizer('convolutionCanvas');
+        this.magnifiedConvolutionVisualizer = new MagnifiedConvolutionVisualizer('magnifiedConvolutionCanvas');
+        this.firFrequencyVisualizer = new FrequencyResponseVisualizer('firFrequencyCanvas');
         this.coefficientsVisualizer = new Canvas2DVisualizer('coefficientsCanvas');
+        this.polesZerosVisualizer = new PolesZerosLineVisualizer('polesZerosCanvas');
 
         // Selection parameters
         this.poleSelectionParams = {
@@ -30,6 +33,8 @@ class DSPLearningTool {
             centerY: 0,
             radius: 0.5
         };
+
+        this.firFilterLength = 31;
 
         this.convolutionParams = {
             position: 50,
@@ -43,7 +48,33 @@ class DSPLearningTool {
 
     init() {
         this.setupEventListeners();
+        this.setupResponsiveCanvases();
         this.loadDefaultImage();
+    }
+
+    setupResponsiveCanvases() {
+        // Function to resize all canvases to fill their containers
+        const resizeCanvases = () => {
+            [this.imageVisualizer, this.signalVisualizer, this.zplaneVisualizer, 
+             this.frequencyVisualizer, this.convolutionVisualizer, this.magnifiedConvolutionVisualizer,
+             this.firFrequencyVisualizer, this.coefficientsVisualizer]
+            .forEach(visualizer => {
+                if (visualizer && visualizer.canvas) {
+                    const container = visualizer.canvas.parentElement;
+                    visualizer.canvas.width = container.offsetWidth;
+                    visualizer.canvas.height = container.offsetHeight;
+                }
+            });
+            
+            // Re-render after resize
+            this.render();
+        };
+        
+        // Resize on window resize
+        window.addEventListener('resize', resizeCanvases);
+        
+        // Initial resize
+        resizeCanvases();
     }
 
     setupEventListeners() {
@@ -90,15 +121,25 @@ class DSPLearningTool {
             this.generateFIR();
         });
 
+        // FIR filter length buttons
+        document.getElementById('firLengthDown').addEventListener('click', () => {
+            this.firFilterLength = Math.max(5, this.firFilterLength - 2);
+            document.getElementById('firLengthValue').textContent = this.firFilterLength;
+            this.generateFIR();
+        });
+
+        document.getElementById('firLengthUp').addEventListener('click', () => {
+            this.firFilterLength = Math.min(127, this.firFilterLength + 2);
+            document.getElementById('firLengthValue').textContent = this.firFilterLength;
+            this.generateFIR();
+        });
+
         // FIR generation
         document.getElementById('generateFIRBtn').addEventListener('click', () => this.generateFIR());
 
-        // Convolution parameters
-        document.getElementById('convolutionPos').addEventListener('input', (e) => {
-            this.convolutionParams.position = parseFloat(e.target.value);
-            document.getElementById('convolutionValue').textContent = e.target.value + '%';
-            this.updateConvolution();
-        });
+        // Convolution step buttons
+        document.getElementById('convolutionBack').addEventListener('click', () => this.stepConvolutionBack());
+        document.getElementById('convolutionForward').addEventListener('click', () => this.stepConvolutionForward());
 
         document.getElementById('windowWidth').addEventListener('input', (e) => {
             this.convolutionParams.windowWidth = parseFloat(e.target.value);
@@ -110,6 +151,14 @@ class DSPLearningTool {
         document.getElementById('showGrid').addEventListener('change', () => this.render());
         document.getElementById('showPolesZeros').addEventListener('change', () => this.render());
         document.getElementById('showMagnitude').addEventListener('change', () => this.render());
+
+        // Control panel collapse toggle
+        document.getElementById('togglePanel').addEventListener('click', () => {
+            const panel = document.getElementById('controlPanel');
+            const button = document.getElementById('togglePanel');
+            panel.classList.toggle('collapsed');
+            button.textContent = panel.classList.contains('collapsed') ? '▼' : '▶';
+        });
     }
 
     async loadImageFromUrl() {
@@ -154,14 +203,21 @@ class DSPLearningTool {
 
         const canvas = this.imageVisualizer.canvas;
         const rect = canvas.getBoundingClientRect();
-        const y = e.clientY - rect.top;
+        const clickX = e.clientX - rect.left;
+        const clickY = e.clientY - rect.top;
+
+        // Account for canvas resolution vs CSS size
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        
+        const canvasClickY = clickY * scaleY;
 
         // Get the overlay info from the last render
         const overlayInfo = this.lastImageOverlayInfo;
         if (!overlayInfo) return;
 
-        // Convert canvas Y to image row
-        const relativeY = (y - overlayInfo.offsetY) / overlayInfo.scale;
+        // Convert canvas Y to image row using scaledHeight
+        const relativeY = (canvasClickY - overlayInfo.offsetY) / (overlayInfo.scaledHeight / this.currentImage.height);
         const rowIndex = Math.floor(relativeY);
 
         if (rowIndex >= 0 && rowIndex < this.currentImage.height) {
@@ -175,9 +231,22 @@ class DSPLearningTool {
 
         const canvas = this.imageVisualizer.canvas;
         const rect = canvas.getBoundingClientRect();
-        const y = e.clientY - rect.top;
+        const mouseY = e.clientY - rect.top;
 
-        this.render({ cursorY: y });
+        // Account for canvas resolution vs CSS size
+        const scaleY = canvas.height / rect.height;
+        const canvasMouseY = mouseY * scaleY;
+
+        // Get overlay info to check if cursor is over the image
+        const overlayInfo = this.lastImageOverlayInfo;
+        if (overlayInfo) {
+            // Only show cursor if it's within the image bounds
+            if (canvasMouseY >= overlayInfo.offsetY && canvasMouseY <= overlayInfo.offsetY + overlayInfo.scaledHeight) {
+                this.render({ cursorY: canvasMouseY });
+            } else {
+                this.render({ cursorY: undefined });
+            }
+        }
     }
 
     extractAndAnalyzeRow() {
@@ -218,14 +287,14 @@ class DSPLearningTool {
             return;
         }
 
-        // Generate FIR with current pole selection
+        // Generate FIR with current pole selection and filter length
         const zPoints = this.dtftResult.zPoints;
         this.firCoefficients = SignalProcessor.generateAdvancedFIR(
             {
                 ...this.poleSelectionParams,
                 zPoints: zPoints
             },
-            31
+            this.firFilterLength
         );
 
         // Apply FIR to selected row
@@ -262,6 +331,26 @@ class DSPLearningTool {
         }
 
         this.render();
+    }
+
+    stepConvolutionBack() {
+        if (!this.selectedRowSignal) return;
+        // Step by 1 sample, converted to percentage
+        const signalLen = this.selectedRowSignal.length;
+        const stepSize = (1 / signalLen) * 100;
+        const newPosition = Math.max(0, this.convolutionParams.position - stepSize);
+        this.convolutionParams.position = newPosition;
+        this.updateConvolution();
+    }
+
+    stepConvolutionForward() {
+        if (!this.selectedRowSignal) return;
+        // Step by 1 sample, converted to percentage
+        const signalLen = this.selectedRowSignal.length;
+        const stepSize = (1 / signalLen) * 100;
+        const newPosition = Math.min(100, this.convolutionParams.position + stepSize);
+        this.convolutionParams.position = newPosition;
+        this.updateConvolution();
     }
 
     render(options = {}) {
@@ -306,6 +395,18 @@ class DSPLearningTool {
                 {
                     showGrid: document.getElementById('showGrid').checked,
                     useDb: true
+                }
+            );
+        }
+
+        // Poles and Zeros line plot
+        if (this.dtftResult && this.selectedRowSignal) {
+            const polesZeros = SignalProcessor.extractPolesZeros(this.dtftResult.magnitude);
+            this.polesZerosVisualizer.drawPolesZerosLine(
+                this.dtftResult.frequencies,
+                polesZeros,
+                {
+                    showGrid: document.getElementById('showGrid').checked
                 }
             );
         }
@@ -411,9 +512,37 @@ class DSPLearningTool {
             this.convolutionVisualizer.drawText('Original', windowEnd * scaleX + 5, 5, { font: '10px Arial', color: '#FF9999' });
         }
 
+        // Magnified Convolution View
+        if (this.convolutionResult && this.firCoefficients) {
+            this.magnifiedConvolutionVisualizer.drawMagnifiedConvolution({
+                selectedRowSignal: this.selectedRowSignal,
+                convolutionResult: this.convolutionResult,
+                firCoefficients: this.firCoefficients,
+                windowStart: Math.floor((this.convolutionParams.position / 100) * this.selectedRowSignal.length),
+                windowEnd: Math.min(
+                    this.selectedRowSignal.length,
+                    Math.floor((this.convolutionParams.position / 100) * this.selectedRowSignal.length) + this.firCoefficients.length
+                ),
+                magnificationFactor: 3
+            });
+        }
+
+        // FIR Frequency Response
+        if (this.firCoefficients) {
+            const firFreqResponse = SignalProcessor.frequencyResponse(this.firCoefficients);
+            this.firFrequencyVisualizer.drawFIRFrequencyResponse(
+                firFreqResponse.frequencies,
+                firFreqResponse.magnitude,
+                firFreqResponse.phase,
+                {
+                    useDb: true
+                }
+            );
+        }
+
         // FIR Coefficients
         if (this.firCoefficients) {
-            this.coefficientsVisualizer.clear();
+            // Draw bars (which handles its own clearing)
             this.coefficientsVisualizer.drawBars(
                 this.firCoefficients,
                 { color: '#6BFF64', normalize: false }
@@ -468,9 +597,9 @@ class DSPLearningTool {
         const relX = (scaledX - centerX) / radius;
         const relY = -(scaledY - centerY) / radius;
 
-        // Clamp to reasonable values (unit circle)
-        this.poleSelectionParams.centerX = Math.max(-1, Math.min(1, relX));
-        this.poleSelectionParams.centerY = Math.max(-1, Math.min(1, relY));
+        // Clamp to reasonable values (unit circle, with some margin)
+        this.poleSelectionParams.centerX = Math.max(-1.5, Math.min(1.5, relX));
+        this.poleSelectionParams.centerY = Math.max(-1.5, Math.min(1.5, relY));
 
         // Update sliders to match
         document.getElementById('poleCenterX').value = this.poleSelectionParams.centerX;
@@ -523,9 +652,6 @@ class DSPLearningTool {
         const percent = Math.max(0, Math.min(100, (mouseX / canvas.offsetWidth) * 100));
         
         this.convolutionParams.position = percent;
-        document.getElementById('convolutionPos').value = percent;
-        document.getElementById('convolutionValue').textContent = Math.round(percent) + '%';
-
         this.updateConvolution();
     }
 
